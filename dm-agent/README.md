@@ -75,3 +75,8 @@ cambia `limit`/`seconds` para volver a intentarlo. El modelo de las pruebas es u
 que medirla con `dm_agent.bench` y un modelo de verdad.
 
 E2E #2 (Solidity + Java, herramientas reales): `python3 e2e/run_e2e_web3_java.py WORK --fsb /ruta/findsecbugs-plugin.jar`.
+
+## Investigación de programas (`research/`)
+Datos PÚBLICOS, pocas peticiones, sin autenticación: `research/yeswehack_programs.py OUT` (API pública de YesWeHack: reportes totales y de los últimos 7 días,
+recompensas, tipos de alcance) y `research/immunefi_programs.py OUT` (listado público: recompensa máxima, lenguajes, fecha de lanzamiento, KYC, PoC requerido).
+Limitaciones: ninguna de las dos fuentes publica tiempo hasta el pago ni porcentaje de reportes pagados; `average_first_response_time` de YesWeHack vale 1 en 47 de 50 programas (sin unidad confirmada).
