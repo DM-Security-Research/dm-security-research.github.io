@@ -17,7 +17,7 @@ python -m dm_agent health                       # qué modelos existen hoy
 python -m dm_agent run --inv acme-1 --target /ruta/repo --sensitivity public --sast semgrep --commit <sha>
 python -m dm_agent status --inv acme-1          # hallazgos + tokens por etapa
 python -m dm_agent.bench --data labeled.jsonl   # elegir modelos con TUS datos
-python -m unittest discover -s tests            # 29 pruebas, sin red
+python -m unittest discover -s tests            # 34 pruebas, sin red
 ```
 
 ## Defensas y dónde están
@@ -41,4 +41,5 @@ python -m unittest discover -s tests            # 29 pruebas, sin red
 - El sandbox de PoC usa `unshare -rn` (sin red). Si tu kernel lo restringe el PoC fallará (seguro por omisión); configura `sandbox_cmd` con Docker `--network=none`.
 - Etapa `hypothesize` solo propone; los PoC (`var/labs/<inv>/pocs/<id>.sh` + `<id>.oracle.json`) los escribes tú o Codex.
 - Codex CLI como proveedor `cmd` es un adaptador simple (stdin→stdout), sin tool calling.
-- Pendiente: recon (Subfinder/Amass→filtro de hosts) y fuzzing (AFL++/Jazzer) como tools; el filtro `Policy.filter_hosts` ya existe.
+- Recon: `--stages recon --seeds dominio.lab` (subfinder pasivo → filtro → httpx). Todo host descubierto pasa por `Policy.filter_hosts`; lo descartado queda en la tabla `assets` con `in_scope=0`. katana va con `-fs fqdn`. Subfinder pasivo consulta fuentes de terceros: con `egress_lock.sh` hay que permitirlas o fallará.
+- Pendiente: fuzzing (AFL++/Jazzer) como tools.

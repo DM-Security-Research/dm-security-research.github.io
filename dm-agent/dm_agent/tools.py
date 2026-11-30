@@ -38,7 +38,34 @@ def parse_lines(text, cap=200):
             for l in text.splitlines()[:cap] if l.strip()]
 
 
-PARSERS = {"sarif": parse_sarif, "lines": parse_lines}
+def parse_hosts(text, cap=500):
+    """Extrae hosts de salida de recon: líneas de texto, URLs o JSONL (httpx/katana/naabu).
+    NO decide alcance: solo normaliza. El filtro lo aplica Policy.filter_hosts."""
+    out, seen = [], set()
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        cand = [line]
+        if line.startswith("{"):
+            try:
+                j = json.loads(line)
+                cand = [str(j[k]) for k in ("url", "host", "input", "domain", "name") if j.get(k)] or []
+                if j.get("port") and j.get("host"):
+                    cand = [f"{j['host']}:{j['port']}"]
+            except ValueError:
+                cand = []
+        for c in cand:
+            c = c.split()[0][:300]
+            if c not in seen:
+                seen.add(c)
+                out.append({"file": c, "line": 0, "rule": "host", "msg": ""})
+        if len(out) >= cap:
+            break
+    return out
+
+
+PARSERS = {"sarif": parse_sarif, "lines": parse_lines, "hosts": parse_hosts}
 
 
 class ToolRegistry:

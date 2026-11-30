@@ -13,6 +13,9 @@ SENS_ALLOWED_POLICY = {
 }
 
 
+_LABEL = re.compile(r"^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$")
+
+
 class PolicyError(Exception):
     pass
 
@@ -29,7 +32,14 @@ def host_of(value: str):
     host = parts.hostname
     if not host:
         raise PolicyError(f"host no interpretable: {value!r}")
-    return host.lower().rstrip(".")
+    host = host.lower().rstrip(".")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        # Solo nombres DNS bien formados: evita 'x;a.lab.test', '-oX.lab.test', etc.
+        if not all(_LABEL.match(l) for l in host.split(".")):
+            raise PolicyError(f"nombre de host inválido: {value!r}")
+    return host
 
 
 class Policy:
@@ -64,9 +74,14 @@ class Policy:
         keep, drop = [], []
         for h in hosts:
             try:
-                (keep if self.host_allowed(host_of(h)) else drop).append(h)
+                n = host_of(h)
             except PolicyError:
                 drop.append(h)
+                continue
+            if not self.host_allowed(n):
+                drop.append(h)
+            elif n not in keep:
+                keep.append(n)  # normalizado a host: URL y host sueltos no se duplican
         return keep, drop
 
     # --- decisión ---

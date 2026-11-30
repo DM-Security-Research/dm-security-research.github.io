@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS findings(
 CREATE TABLE IF NOT EXISTS evidence(
   id INTEGER PRIMARY KEY AUTOINCREMENT, inv TEXT, finding_id INTEGER, ok INTEGER,
   detail TEXT, ts REAL);
+CREATE TABLE IF NOT EXISTS assets(
+  inv TEXT, host TEXT, source TEXT, in_scope INTEGER, ts REAL, PRIMARY KEY(inv,host));
 CREATE TABLE IF NOT EXISTS usage(
   id INTEGER PRIMARY KEY AUTOINCREMENT, inv TEXT, stage TEXT, model TEXT,
   prompt INTEGER, completion INTEGER, ts REAL);
@@ -84,6 +86,18 @@ class State:
     def add_evidence(self, inv, fid, ok, detail):
         self._x("INSERT INTO evidence(inv,finding_id,ok,detail,ts) VALUES(?,?,?,?,?)",
                 (inv, fid, int(ok), json.dumps(detail), time.time()))
+
+    # --- activos descubiertos (recon) ---
+    def add_asset(self, inv, host, source, in_scope):
+        cur = self._x("INSERT OR IGNORE INTO assets VALUES(?,?,?,?,?)", (inv, host, source, int(in_scope), time.time()))
+        return cur.rowcount == 1  # True si es nuevo
+
+    def assets(self, inv, in_scope=None):
+        sql, p = "SELECT host,source,in_scope FROM assets WHERE inv=?", [inv]
+        if in_scope is not None:
+            sql += " AND in_scope=?"
+            p.append(int(in_scope))
+        return [dict(r) for r in self._x(sql, p)]
 
     # --- tokens ---
     def add_usage(self, inv, stage, model, prompt, completion):

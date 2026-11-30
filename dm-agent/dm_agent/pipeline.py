@@ -31,13 +31,15 @@ def context_lines(target_dir, rel, line, radius=25, max_chars=4000):
 
 class Pipeline:
     def __init__(self, inv, target_dir, state, registry, router, sensitivity, scope_md="", sast_tools=(),
-                 sast_args=None, labs_dir=None, validator_cfg=None, batch=3):
+                 sast_args=None, labs_dir=None, validator_cfg=None, batch=3,
+                 seeds=(), recon_discovery=("subfinder_passive",), recon_probe=("httpx_probe",)):
         self.inv, self.target, self.state = inv, target_dir, state
         self.reg, self.router, self.sens = registry, router, sensitivity
         self.scope, self.sast_tools = scope_md[:3000], list(sast_tools)
         self.sast_args = sast_args or {}
         self.labs = Path(labs_dir) if labs_dir else None
         self.vcfg, self.batch = validator_cfg or {}, batch
+        self.seeds, self.recon_discovery, self.recon_probe = list(seeds), list(recon_discovery), list(recon_probe)
 
     def sast(self):
         new = 0
@@ -99,12 +101,48 @@ class Pipeline:
             self.state.add_evidence(self.inv, f["id"], ev["ok"], ev)
             self.state.set_status(f["id"], "validado" if ev["ok"] else "no_reproducido", ev["reason"])
 
+    # --- reconocimiento con filtro de alcance ---
+    def recon(self, seeds=None, max_hosts=50):
+        """Semilla(s) -> descubrimiento -> FILTRO -> sondeo/crawl solo de lo permitido.
+        Todo host descubierto pasa por Policy.filter_hosts ANTES de llegar a otra
+        herramienta; lo descartado queda registrado (in_scope=0) y nunca se usa."""
+        pol = self.reg.policy
+        seeds = list(seeds if seeds is not None else self.seeds)
+        keep_seeds, drop = pol.filter_hosts(seeds)
+        for d in drop:
+            self.state.add_asset(self.inv, d, "seed", False)
+        if not keep_seeds:
+            raise PolicyError("ninguna semilla dentro del alcance")
+        found = {}  # host -> origen
+        for s in keep_seeds:
+            self.state.add_asset(self.inv, s, "seed", True)
+            for tool in self.recon_discovery:
+                res = self.reg.call(self.inv, tool, {"target": s}, summarize_cap=500)
+                keep, dropped = pol.filter_hosts([i["file"] for i in res["items"]])
+                for h in keep:
+                    found.setdefault(h, tool)
+                for h in dropped:
+                    self.state.add_asset(self.inv, h, tool, False)
+        live = []
+        for h, src in list(found.items())[:max_hosts]:  # tope: evita explosión de subdominios
+            self.state.add_asset(self.inv, h, src, True)
+            for tool in self.recon_probe:
+                res = self.reg.call(self.inv, tool, {"target": h})
+                keep, dropped = pol.filter_hosts([i["file"] for i in res["items"]])
+                for d in dropped:  # p.ej. redirección a otro dominio
+                    self.state.add_asset(self.inv, d, tool, False)
+                live += [k for k in keep if k not in live]
+        return {"discovered": len(found), "probed": min(len(found), max_hosts),
+                "live": live, "out_of_scope": len(self.state.assets(self.inv, in_scope=False))}
+
     STAGES = ("sast", "triage", "hypothesize", "validate")
 
     def run(self, stages=STAGES):
         done = []
         try:
             for s in stages:
+                if s not in ("recon",) + self.STAGES:
+                    raise PolicyError(f"etapa desconocida: {s}")
                 getattr(self, s)()
                 done.append(s)
         except BudgetExceeded as e:

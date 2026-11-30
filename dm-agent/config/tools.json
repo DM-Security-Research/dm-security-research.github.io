@@ -1,32 +1,241 @@
 {
-  "_nota": "Adapta argv/version_cmd a tus binarios en /home/dm-security/security-tools/bin/. {campo} se sustituye dentro de UN solo elemento argv (sin shell). level: 0 SAST, 1 build/fuzz local, 2 red a hosts permitidos, 3 manual.",
+  "_nota": "Adapta argv/version_cmd a tus binarios en /home/dm-security/security-tools/bin/. {campo} se sustituye dentro de UN solo elemento argv (sin shell). level: 0 SAST, 1 build/fuzz local, 2 red a hosts permitidos, 3 manual. Recon: subfinder_passive/katana/naabu/httpx. AVISO: subfinder pasivo consulta fuentes de terceros; si usas egress_lock.sh debes permitir sus hosts o el recon fallará. Todo host descubierto se filtra con la lista blanca antes de usarse.",
   "tools": {
     "semgrep": {
-      "description": "SAST con Semgrep sobre el árbol del objetivo.", "level": 0, "parser": "sarif", "timeout": 900,
-      "argv": ["semgrep", "scan", "--sarif", "--quiet", "--config", "auto", "{path}"],
-      "version_cmd": ["semgrep", "--version"],
-      "schema": {"type": "object", "required": ["path"], "additionalProperties": false,
-                 "properties": {"path": {"type": "string", "maxLength": 300}}}
+      "description": "SAST con Semgrep sobre el árbol del objetivo.",
+      "level": 0,
+      "parser": "sarif",
+      "timeout": 900,
+      "argv": [
+        "semgrep",
+        "scan",
+        "--sarif",
+        "--quiet",
+        "--config",
+        "auto",
+        "{path}"
+      ],
+      "version_cmd": [
+        "semgrep",
+        "--version"
+      ],
+      "schema": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      }
     },
     "codeql_results": {
-      "description": "Lee un SARIF ya generado por CodeQL (no repite el análisis).", "level": 0, "parser": "sarif",
-      "argv": ["cat", "{sarif}"], "nice": false,
-      "schema": {"type": "object", "required": ["sarif"], "additionalProperties": false,
-                 "properties": {"sarif": {"type": "string", "maxLength": 300}}}
+      "description": "Lee un SARIF ya generado por CodeQL (no repite el análisis).",
+      "level": 0,
+      "parser": "sarif",
+      "argv": [
+        "cat",
+        "{sarif}"
+      ],
+      "nice": false,
+      "schema": {
+        "type": "object",
+        "required": [
+          "sarif"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "sarif": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      }
     },
     "httpx_probe": {
-      "description": "Sondeo HTTP de UN host permitido.", "level": 2, "parser": "lines", "timeout": 120,
-      "argv": ["httpx", "-silent", "-u", "{target}"], "host_args": ["target"],
-      "version_cmd": ["httpx", "-version"],
-      "schema": {"type": "object", "required": ["target"], "additionalProperties": false,
-                 "properties": {"target": {"type": "string", "maxLength": 200}}}
+      "description": "Sondeo HTTP de UN host permitido.",
+      "level": 2,
+      "parser": "hosts",
+      "timeout": 120,
+      "argv": [
+        "httpx",
+        "-silent",
+        "-json",
+        "-u",
+        "{target}"
+      ],
+      "host_args": [
+        "target"
+      ],
+      "version_cmd": [
+        "httpx",
+        "-version"
+      ],
+      "schema": {
+        "type": "object",
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
     },
     "nuclei_scan": {
-      "description": "Nuclei contra UN host de laboratorio permitido.", "level": 2, "parser": "lines", "timeout": 900,
-      "argv": ["nuclei", "-u", "{target}", "-jsonl", "-silent", "-duc", "-ni"], "host_args": ["target"],
-      "version_cmd": ["nuclei", "-version"], "ruleset_cmd": ["nuclei", "-templates-version"],
-      "schema": {"type": "object", "required": ["target"], "additionalProperties": false,
-                 "properties": {"target": {"type": "string", "maxLength": 200}}}
+      "description": "Nuclei contra UN host de laboratorio permitido.",
+      "level": 2,
+      "parser": "lines",
+      "timeout": 900,
+      "argv": [
+        "nuclei",
+        "-u",
+        "{target}",
+        "-jsonl",
+        "-silent",
+        "-duc",
+        "-ni"
+      ],
+      "host_args": [
+        "target"
+      ],
+      "version_cmd": [
+        "nuclei",
+        "-version"
+      ],
+      "ruleset_cmd": [
+        "nuclei",
+        "-templates-version"
+      ],
+      "schema": {
+        "type": "object",
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "subfinder_passive": {
+      "description": "Subdominios (solo fuentes pasivas) de UN dominio semilla permitido.",
+      "level": 2,
+      "parser": "hosts",
+      "timeout": 300,
+      "argv": [
+        "subfinder",
+        "-silent",
+        "-passive",
+        "-d",
+        "{target}"
+      ],
+      "host_args": [
+        "target"
+      ],
+      "version_cmd": [
+        "subfinder",
+        "-version"
+      ],
+      "schema": {
+        "type": "object",
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "katana_crawl": {
+      "description": "Crawl limitado al mismo FQDN de UN host permitido.",
+      "level": 2,
+      "parser": "hosts",
+      "timeout": 600,
+      "argv": [
+        "katana",
+        "-silent",
+        "-u",
+        "{target}",
+        "-fs",
+        "fqdn",
+        "-d",
+        "2",
+        "-jc",
+        "-ct",
+        "120s"
+      ],
+      "host_args": [
+        "target"
+      ],
+      "version_cmd": [
+        "katana",
+        "-version"
+      ],
+      "schema": {
+        "type": "object",
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "naabu_ports": {
+      "description": "Puertos comunes de UN host permitido (intrusivo: rate bajo).",
+      "level": 2,
+      "parser": "hosts",
+      "timeout": 300,
+      "argv": [
+        "naabu",
+        "-silent",
+        "-json",
+        "-host",
+        "{target}",
+        "-top-ports",
+        "100",
+        "-rate",
+        "100"
+      ],
+      "host_args": [
+        "target"
+      ],
+      "version_cmd": [
+        "naabu",
+        "-version"
+      ],
+      "schema": {
+        "type": "object",
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
     }
   }
 }

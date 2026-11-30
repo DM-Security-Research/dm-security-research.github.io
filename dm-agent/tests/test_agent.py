@@ -273,5 +273,55 @@ class TestPipeline(Base):
         self.assertEqual(len(self.state.findings("i", "dudoso")), 1)  # progreso guardado
 
 
+class TestRecon(Base):
+    def setUp(self):
+        super().setUp()
+        self.disc = self.tmp / "disc.txt"
+        self.disc.write_text("\n".join([
+            "a.lab.test", "b.lab.test", "evil.com", "http://lab.test@evil.com/", "10.0.0.5",
+            "x;a.lab.test", "-oX.lab.test", "{\"url\":\"https://c.lab.test/p\"}", "a.lab.test", "evillab.test"]))
+        sch = {"type": "object", "required": ["target"], "properties": {"target": {"type": "string"}}}
+        self.fake.cfg["tools"]["disc"] = {"level": 2, "parser": "hosts", "argv": ["cat", str(self.disc)],
+                                          "host_args": ["target"], "nice": False, "schema": sch}
+        self.probed = self.tmp / "probed.log"
+        self.fake.cfg["tools"]["probe"] = {"level": 2, "parser": "hosts", "nice": False, "host_args": ["target"],
+            "argv": ["bash", "-c", f'echo "$0" >> {self.probed}; echo "$0"; echo https://redir.evil.com/', "{target}"],
+            "schema": sch}
+        self.reg = ToolRegistry(self.fake.cfg, self.policy, self.state, self.tmp / "runs", "c")
+        self.state.open_investigation("i", "t", "public")
+
+    def pipe(self, **kw):
+        r = Router([prov("a", scripted([ok("{}")]))])
+        return Pipeline("i", str(self.tmp), self.state, self.reg, r, "public", recon_discovery=["disc"],
+                        recon_probe=["probe"], **kw)
+
+    def test_only_in_scope_reaches_next_tool(self):
+        out = self.pipe(seeds=["lab.test"]).recon()
+        probed = set(self.probed.read_text().split())
+        self.assertEqual(probed, {"a.lab.test", "b.lab.test", "c.lab.test"})  # nada fuera de alcance
+        self.assertEqual(out["discovered"], 3)
+        self.assertNotIn("redir.evil.com", out["live"])  # redirección fuera de alcance descartada
+        dropped = {a["host"] for a in self.state.assets("i", in_scope=False)}
+        for bad in ("evil.com", "10.0.0.5", "evillab.test", "https://redir.evil.com/"):
+            self.assertIn(bad, dropped)
+
+    def test_malformed_hostnames_rejected(self):
+        for bad in ("x;a.lab.test", "-oX.lab.test", "a b.lab.test", "a..lab.test"):
+            self.assertFalse(self.policy.filter_hosts([bad])[0], bad)
+
+    def test_out_of_scope_seed_aborts(self):
+        with self.assertRaises(PolicyError):
+            self.pipe(seeds=["prod.example.com"]).recon()
+        self.assertFalse(self.probed.exists() and self.probed.read_text())
+
+    def test_max_hosts_cap(self):
+        self.assertEqual(self.pipe(seeds=["lab.test"]).recon(max_hosts=1)["probed"], 1)
+
+    def test_recon_is_cached_on_rerun(self):
+        self.pipe(seeds=["lab.test"]).recon(); n = self.reg.exec_count
+        self.pipe(seeds=["lab.test"]).recon()
+        self.assertEqual(self.reg.exec_count, n)  # sin repetir investigación
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
