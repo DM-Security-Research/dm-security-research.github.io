@@ -1,6 +1,14 @@
 {
-  "_nota": "Lista blanca. Edítala por investigación. El cortafuegos de salida (scripts/egress_lock.sh) es la barrera dura; esto es la capa de aplicación.",
-  "allowed_hosts": ["lab.example.test", "*.lab.example.test"],
-  "allowed_cidrs": ["127.0.0.0/8"],
-  "max_auto_level": 2
+  "_nota": "Lista blanca. Ed\u00edtala por investigaci\u00f3n. El cortafuegos de salida (scripts/egress_lock.sh) es la barrera dura; esto es la capa de aplicaci\u00f3n.",
+  "allowed_hosts": [
+    "lab.example.test",
+    "*.lab.example.test"
+  ],
+  "allowed_cidrs": [
+    "127.0.0.0/8"
+  ],
+  "max_auto_level": 2,
+  "allowed_roots": [
+    "/home/dm-security/security-labs"
+  ]
 }

@@ -323,5 +323,123 @@ class TestRecon(Base):
         self.assertEqual(self.reg.exec_count, n)  # sin repetir investigación
 
 
+def _exe(path, body):
+    Path(path).write_text("#!/bin/bash\n" + body)
+    Path(path).chmod(0o755)
+    return str(path)
+
+
+class TestFuzz(Base):
+    def setUp(self):
+        super().setUp()
+        self.root = self.tmp / "labs"; self.root.mkdir()
+        self.policy = Policy({"allowed_hosts": [], "allowed_roots": [str(self.root)]})
+        # objetivo: segfault si la entrada contiene BOOM; 'flaky' solo a veces
+        self.target = _exe(self.root / "target", 'grep -q BOOM "$1" && kill -SEGV $$; exit 0')
+        self.flaky = _exe(self.root / "flaky", 'grep -q BOOM "$1" && [ $((RANDOM % 2)) -eq 0 ] && kill -SEGV $$; exit 0')
+        self.corpus = self.root / "corpus"; self.corpus.mkdir(); (self.corpus / "seed").write_text("hi")
+        # 'afl' falso: escribe 3 crashes (2 idénticos) + 1 entrada inocua en out/default/crashes
+        script = ('mkdir -p "$1/default/crashes"; cd "$1/default/crashes"; '
+                  'echo BOOM1 > "id:000000,sig:11"; echo BOOM1 > "id:000001,sig:11"; '
+                  'echo BOOM2 > "id:000002,sig:11"; echo fine > "id:000003,sig:11"; echo ok')
+        sch = {"type": "object", "required": ["target", "corpus", "out", "seconds"], "additionalProperties": False,
+               "properties": {"target": {"type": "string"}, "corpus": {"type": "string"}, "out": {"type": "string"},
+                              "seconds": {"type": "integer", "minimum": 10, "maximum": 600}}}
+        self.cfg = {"tools": {"fuzz": {
+            "level": 1, "sandbox": True, "parser": "none", "nice": False,
+            "argv": ["bash", "-c", script, "_", "{out}", "{target}"],
+            "path_args": ["target", "corpus", "out"], "exec_args": ["target"],
+            "collect": {"dir": "{out}/default/crashes", "glob": "id:*"},
+            "reproduce": {"kind": "signal", "argv": ["{target}", "{crash}"]}, "schema": sch}}}
+        self.reg = ToolRegistry(self.cfg, self.policy, self.state, self.tmp / "runs", "c")
+        self.args = {"target": self.target, "corpus": str(self.corpus), "out": str(self.root / "out"), "seconds": 30}
+        self.state.open_investigation("i", "t", "public")
+
+    def pipe(self, args=None):
+        r = Router([prov("a", scripted([ok("{}")]))])
+        return Pipeline("i", str(self.tmp), self.state, self.reg, r, "public",
+                        campaigns=[{"tool": "fuzz", "args": args or self.args}])
+
+    def test_crashes_collected_dedup_and_reproduced(self):
+        st = self.pipe().fuzz()
+        self.assertEqual(st, {"crashes": 3, "reproducible": 2})  # BOOM1 dedup; 'fine' no reproduce
+        by = {f["file"].split("/")[-1]: f["status"] for f in self.state.findings("i")}
+        self.assertEqual(by["id:000002,sig:11"], "probable")
+        self.assertEqual(by["id:000003,sig:11"], "no_reproducido")
+        self.assertNotIn("validado", by.values())  # un crash NO es una vulnerabilidad validada
+
+    def test_rerun_does_not_repeat(self):
+        self.pipe().fuzz(); n = self.reg.exec_count
+        st = self.pipe().fuzz()
+        self.assertEqual(self.reg.exec_count, n); self.assertEqual(st["crashes"], 0)
+
+    def test_longer_campaign_reruns(self):
+        self.pipe().fuzz(); n = self.reg.exec_count
+        self.pipe({**self.args, "seconds": 60}).fuzz()
+        self.assertEqual(self.reg.exec_count, n + 1)
+
+    def test_paths_outside_roots_rejected(self):
+        for k, v in (("target", "/bin/sh"), ("corpus", "/etc"), ("out", str(self.root / ".." / "x")),
+                     ("target", str(self.root / "target") + "/../../../bin/sh")):
+            with self.assertRaises(PolicyError, msg=f"{k}={v}"):
+                self.reg.call("i", "fuzz", {**self.args, k: v})
+        (self.root / "link").symlink_to("/bin/sh")  # symlink dentro de roots que escapa
+        with self.assertRaises(PolicyError):
+            self.reg.call("i", "fuzz", {**self.args, "target": str(self.root / "link")})
+        self.assertEqual(self.reg.exec_count, 0)
+
+    def test_target_must_be_executable(self):
+        with self.assertRaises(PolicyError):
+            self.reg.call("i", "fuzz", {**self.args, "target": str(self.corpus / "seed")})
+
+    def test_seconds_capped(self):
+        with self.assertRaises(PolicyError):
+            self.reg.call("i", "fuzz", {**self.args, "seconds": 999999})
+        with self.assertRaises(PolicyError):
+            self.reg.call("i", "fuzz", {**self.args, "seconds": 1})
+
+    def test_refuses_without_sandbox(self):
+        import dm_agent.tools as T
+        orig = T.sandbox_prefix; T.sandbox_prefix = lambda cfg: None
+        try:
+            with self.assertRaises(PolicyError):
+                self.reg.call("i", "fuzz", self.args)
+        finally:
+            T.sandbox_prefix = orig
+        self.assertEqual(self.reg.exec_count, 0)
+
+    def test_fuzzer_has_no_network(self):
+        self.cfg["tools"]["fuzz"]["argv"] = ["bash", "-c",
+            '(exec 3<>/dev/tcp/1.1.1.1/53) 2>/dev/null && echo NET > "$0/net" || echo NONET > "$0/net"', "{out}"]
+        (self.root / "out").mkdir()
+        self.reg.call("i", "fuzz", self.args)
+        self.assertEqual((self.root / "out" / "net").read_text().strip(), "NONET")
+
+    def test_flaky_crash_not_reproducible(self):
+        ev = self.reg.reproduce("fuzz", {**self.args, "target": self.flaky}, str(self.write_crash("BOOM")))
+        # puede salir ok por azar en 2 corridas; repetimos para ser estrictos con la lógica
+        oks = [self.reg.reproduce("fuzz", {**self.args, "target": self.flaky},
+                                  str(self.write_crash("BOOM")))["ok"] for _ in range(12)]
+        self.assertIn(False, oks)  # al menos una vez detecta la intermitencia
+
+    def write_crash(self, text):
+        p = self.root / "c.bin"; p.write_text(text); return p
+
+    def test_classpath_list_checked_per_element(self):
+        self.cfg["tools"]["fuzz"]["pathlist_args"] = ["corpus"]
+        with self.assertRaises(PolicyError):
+            self.reg.call("i", "fuzz", {**self.args, "corpus": f"{self.corpus}:/etc"})
+
+    def test_crash_file_must_be_in_roots(self):
+        with self.assertRaises(PolicyError):
+            self.reg.reproduce("fuzz", self.args, "/etc/passwd")
+
+    def test_schema_pattern_for_class_name(self):
+        from dm_agent.schema import validate
+        sch = {"type": "string", "pattern": "[A-Za-z0-9_.$]{1,200}"}
+        self.assertEqual(validate("com.acme.Fuzz$1", sch), [])
+        self.assertTrue(validate("x; rm -rf /", sch))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

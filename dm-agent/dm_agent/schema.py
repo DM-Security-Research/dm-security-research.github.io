@@ -1,5 +1,6 @@
 """Validador mínimo de JSON Schema (type, required, properties, enum, items,
-additionalProperties, maxLength). Suficiente para validar tool calls."""
+additionalProperties, maxLength, pattern, minimum, maximum)."""
+import re
 _T = {"string": str, "integer": int, "number": (int, float), "boolean": bool,
       "array": list, "object": dict}
 
@@ -17,6 +18,13 @@ def validate(value, schema, path="$"):
         errs.append(f"{path}: valor fuera de enum")
     if t == "string" and "maxLength" in schema and len(value) > schema["maxLength"]:
         errs.append(f"{path}: demasiado largo")
+    if t == "string" and "pattern" in schema and not re.fullmatch(schema["pattern"], value):
+        errs.append(f"{path}: formato no permitido")
+    if t in ("integer", "number"):
+        if "minimum" in schema and value < schema["minimum"]:
+            errs.append(f"{path}: menor que el mínimo")
+        if "maximum" in schema and value > schema["maximum"]:
+            errs.append(f"{path}: mayor que el máximo")
     if t == "object":
         props = schema.get("properties", {})
         for r in schema.get("required", []):

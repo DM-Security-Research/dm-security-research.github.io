@@ -1,7 +1,7 @@
 """Motor de políticas. Las reglas viven en CÓDIGO, no en el prompt.
 Niveles: L0 lectura/SAST, L1 build/fuzz/PoC local en sandbox,
 L2 red hacia hosts de la lista blanca, L3 todo lo demás -> aprobación manual."""
-import ipaddress, re
+import ipaddress, os, re
 from urllib.parse import urlsplit
 
 SENS_ORDER = {"public": 0, "private": 1, "confidential": 2}
@@ -48,6 +48,8 @@ class Policy:
         self.allowed_nets = []
         for n in cfg.get("allowed_cidrs", []):
             self.allowed_nets.append(ipaddress.ip_network(n, strict=False))
+        self.cfg = cfg
+        self.roots = [os.path.realpath(r) for r in cfg.get("allowed_roots", [])]
         self.max_auto_level = cfg.get("max_auto_level", 2)
         self.approver = approver or (lambda prompt: False)  # sin TTY: denegar
         self.audit = []  # registro de decisiones
@@ -99,6 +101,21 @@ class Policy:
             self._log(tool_name, level, "APPROVED", "manual")
             return
         self._log(tool_name, level, "ALLOW", "")
+
+    def check_path(self, value, executable=False, multi=False):
+        """El modelo solo puede tocar rutas DENTRO de allowed_roots (resueltas con
+        realpath: bloquea '..' y symlinks que escapan). Con executable=True exige
+        un fichero ejecutable: evita que el fuzzer lance /bin/sh u otro binario ajeno."""
+        if not self.roots:
+            raise PolicyError("allowed_roots vacío: rutas no permitidas")
+        for part in (str(value).split(os.pathsep) if multi else [str(value)]):  # multi: classpath
+            rp = os.path.realpath(part)
+            if not any(rp == r or rp.startswith(r + os.sep) for r in self.roots):
+                self._log("path", 1, "DENY", rp)
+                raise PolicyError(f"ruta fuera de allowed_roots: {part!r}")
+            if executable and not (os.path.isfile(rp) and os.access(rp, os.X_OK)):
+                raise PolicyError(f"no es un ejecutable: {part!r}")
+        return True
 
     def _log(self, tool, level, verdict, why):
         self.audit.append({"tool": tool, "level": level, "verdict": verdict, "why": why})

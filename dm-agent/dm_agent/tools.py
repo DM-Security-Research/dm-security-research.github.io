@@ -2,12 +2,13 @@
 herramientas definidas en config/tools.json con esquema JSON. Cada ejecución:
 política -> huella/caché -> subprocess (argv, sin shell, timeout, nice) ->
 resumen determinista (el resultado crudo queda en disco)."""
-import json, os, subprocess, shutil
+import hashlib, json, os, resource, subprocess, shutil
 from pathlib import Path
 
 from .policy import Policy, PolicyError, check_arg_value
 from .schema import validate
 from .state import State, fingerprint
+from .validate import reproduce_crash, sandbox_prefix
 
 MAX_RAW = 5_000_000  # bytes guardados por ejecución
 
@@ -65,7 +66,13 @@ def parse_hosts(text, cap=500):
     return out
 
 
-PARSERS = {"sarif": parse_sarif, "lines": parse_lines, "hosts": parse_hosts}
+PARSERS = {"sarif": parse_sarif, "lines": parse_lines, "hosts": parse_hosts, "none": lambda text, cap=0: []}
+
+
+def _limits():
+    """Límites del hijo (fuzzing): sin core dumps, ficheros ≤ 2 GB."""
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (2 << 30, 2 << 30))
 
 
 class ToolRegistry:
@@ -110,20 +117,33 @@ class ToolRegistry:
         for k, v in args.items():
             check_arg_value(k, v)
         hosts = [args[k] for k in t.get("host_args", []) if k in args]
+        for k in t.get("path_args", []):
+            if k in args:
+                self.policy.check_path(args[k], executable=k in t.get("exec_args", []),
+                                       multi=k in t.get("pathlist_args", []))
         self.policy.check(name, t.get("level", 3), hosts)
+        sbx = []
+        if t.get("sandbox"):  # fuzzing/build: sin red; si no hay sandbox, NO se ejecuta
+            sbx = sandbox_prefix(self.policy.cfg)
+            if sbx is None:
+                raise PolicyError(f"{name}: sandbox no disponible (define sandbox_cmd en policy.json)")
 
         ver, rules = self._version(name)
         fp = fingerprint(name, ver, rules, self.commit, args)
         cached = self.state.get_run(fp)
         if cached:  # 0 tokens, 0 ejecución
-            return self._summary(cached["out_path"], t, name, fp, True, summarize_cap)
+            return self._summary(cached["out_path"], t, name, fp, True, summarize_cap, args)
 
-        argv = [self._subst(a, args) for a in t["argv"]]
+        for d in t.get("mkdirs", []):
+            if d in args:
+                os.makedirs(args[d], exist_ok=True)  # ya validado dentro de allowed_roots
+        argv = sbx + [self._subst(a, args) for a in t["argv"]]
         if t.get("nice", True) and shutil.which("nice"):
             argv = ["nice", "-n", "10"] + argv
         try:
             r = subprocess.run(argv, capture_output=True, timeout=t.get("timeout", 600),
-                               env=self._env(), cwd=t.get("cwd") or None)
+                               env=self._env(t.get("env")), cwd=t.get("cwd") or None,
+                               preexec_fn=_limits if t.get("sandbox") else None)
             out, rc = r.stdout[:MAX_RAW], r.returncode
         except subprocess.TimeoutExpired as e:
             out, rc = (e.stdout or b"")[:MAX_RAW], 124
@@ -131,7 +151,7 @@ class ToolRegistry:
         out_path = str(self.run_dir / f"{fp}.out")
         Path(out_path).write_bytes(out)
         self.state.put_run(fp, inv, name, args, out_path, rc)
-        return self._summary(out_path, t, name, fp, False, summarize_cap)
+        return self._summary(out_path, t, name, fp, False, summarize_cap, args)
 
     @staticmethod
     def _subst(token, args):
@@ -141,17 +161,47 @@ class ToolRegistry:
         return token
 
     @staticmethod
-    def _env():
+    def _env(extra=None):
         keep = ("PATH", "HOME", "LANG", "JAVA_HOME")
-        return {k: os.environ[k] for k in keep if k in os.environ}  # sin claves de API
+        env = {k: os.environ[k] for k in keep if k in os.environ}  # sin claves de API
+        env.update({k: str(v) for k, v in (extra or {}).items()})  # solo lo declarado en tools.json
+        return env
 
-    def _summary(self, out_path, t, name, fp, cached, cap):
+    def _collect(self, t, args, cap=100):
+        """Artefactos del fuzzer (crashes) -> items deduplicados por contenido (sha256)."""
+        c = t.get("collect")
+        if not c:
+            return []
+        d, items, seen = Path(self._subst(c["dir"], args)), [], set()
+        for f in sorted(d.glob(c.get("glob", "*"))) if d.is_dir() else []:
+            if not f.is_file():
+                continue
+            b = f.read_bytes()
+            h = hashlib.sha256(b).hexdigest()
+            if h in seen:
+                continue
+            seen.add(h)
+            items.append({"file": str(f), "line": 0, "rule": "fuzz-crash", "msg": f"sha256={h[:16]} size={len(b)}"})
+            if len(items) >= cap:
+                break
+        return items
+
+    def reproduce(self, name, args, crash_file):
+        """Reproduce un crash 2 veces en sandbox. Devuelve evidencia (dict)."""
+        t = self.tools[name]
+        self.policy.check_path(crash_file)
+        r = t["reproduce"]
+        argv = [self._subst(a, {**args, "crash": crash_file}) for a in r["argv"]]
+        return reproduce_crash(argv, r["kind"], cfg=self.policy.cfg, env=self._env(t.get("env")))
+
+    def _summary(self, out_path, t, name, fp, cached, cap, args=None):
         text = Path(out_path).read_text(errors="replace")
         parser = PARSERS[t.get("parser", "lines")]
         try:
             items = parser(text, cap)
         except Exception as e:
             items = [{"file": "-", "line": 0, "rule": "parse_error", "msg": str(e)[:200]}]
+        items = items + self._collect(t, args or {})
         return {"tool": name, "fingerprint": fp, "cached": cached, "count": len(items),
                 "items": items, "raw_path": out_path}
 

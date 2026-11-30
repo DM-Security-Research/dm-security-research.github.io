@@ -1,5 +1,5 @@
 {
-  "_nota": "Adapta argv/version_cmd a tus binarios en /home/dm-security/security-tools/bin/. {campo} se sustituye dentro de UN solo elemento argv (sin shell). level: 0 SAST, 1 build/fuzz local, 2 red a hosts permitidos, 3 manual. Recon: subfinder_passive/katana/naabu/httpx. AVISO: subfinder pasivo consulta fuentes de terceros; si usas egress_lock.sh debes permitir sus hosts o el recon fallará. Todo host descubierto se filtra con la lista blanca antes de usarse.",
+  "_nota": "Adapta argv/version_cmd a tus binarios en /home/dm-security/security-tools/bin/. {campo} se sustituye dentro de UN solo elemento argv (sin shell). level: 0 SAST, 1 build/fuzz local, 2 red a hosts permitidos, 3 manual. Recon: subfinder_passive/katana/naabu/httpx. AVISO: subfinder pasivo consulta fuentes de terceros; si usas egress_lock.sh debes permitir sus hosts o el recon fallará. Todo host descubierto se filtra con la lista blanca antes de usarse. Fuzzing (L1): corre en sandbox SIN red (unshare -rn o sandbox_cmd), nice, sin core dumps; solo rutas bajo allowed_roots; el binario objetivo debe ser ejecutable dentro de allowed_roots; 'seconds' tiene tope. AFL++ puede exigir ajustes del sistema (core_pattern) o no arrancar dentro de unshare: prueba a mano antes.",
   "tools": {
     "semgrep": {
       "description": "SAST con Semgrep sobre el árbol del objetivo.",
@@ -236,6 +236,164 @@
           }
         }
       }
+    },
+    "afl_fuzz": {
+      "description": "AFL++ sobre un binario instrumentado (recibe la entrada como fichero @@). Duración acotada.",
+      "level": 1,
+      "sandbox": true,
+      "parser": "none",
+      "timeout": 2100,
+      "argv": [
+        "afl-fuzz",
+        "-i",
+        "{corpus}",
+        "-o",
+        "{out}",
+        "-V",
+        "{seconds}",
+        "-m",
+        "512",
+        "-t",
+        "1000",
+        "--",
+        "{target}",
+        "@@"
+      ],
+      "env": {
+        "AFL_SKIP_CPUFREQ": "1",
+        "AFL_NO_UI": "1",
+        "AFL_NO_AFFINITY": "1",
+        "AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES": "1"
+      },
+      "path_args": [
+        "target",
+        "corpus",
+        "out"
+      ],
+      "exec_args": [
+        "target"
+      ],
+      "version_cmd": [
+        "afl-fuzz",
+        "-h"
+      ],
+      "collect": {
+        "dir": "{out}/default/crashes",
+        "glob": "id:*"
+      },
+      "reproduce": {
+        "kind": "signal",
+        "argv": [
+          "{target}",
+          "{crash}"
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "required": [
+          "target",
+          "corpus",
+          "out",
+          "seconds"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "target": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "corpus": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "out": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "seconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 1800
+          }
+        }
+      }
+    },
+    "jazzer_fuzz": {
+      "description": "Jazzer sobre una clase Java con fuzzerTestOneInput. Duración acotada.",
+      "level": 1,
+      "sandbox": true,
+      "parser": "none",
+      "timeout": 2100,
+      "argv": [
+        "jazzer",
+        "--cp={classpath}",
+        "--target_class={target_class}",
+        "-max_total_time={seconds}",
+        "-artifact_prefix={out}/",
+        "{corpus}"
+      ],
+      "path_args": [
+        "classpath",
+        "corpus",
+        "out"
+      ],
+      "mkdirs": [
+        "out"
+      ],
+      "version_cmd": [
+        "jazzer",
+        "--help"
+      ],
+      "collect": {
+        "dir": "{out}",
+        "glob": "crash-*"
+      },
+      "reproduce": {
+        "kind": "java",
+        "argv": [
+          "jazzer",
+          "--cp={classpath}",
+          "--target_class={target_class}",
+          "{crash}"
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "required": [
+          "classpath",
+          "target_class",
+          "corpus",
+          "out",
+          "seconds"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "classpath": {
+            "type": "string",
+            "maxLength": 800
+          },
+          "target_class": {
+            "type": "string",
+            "pattern": "[A-Za-z0-9_.$]{1,200}"
+          },
+          "corpus": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "out": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "seconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 1800
+          }
+        }
+      },
+      "pathlist_args": [
+        "classpath"
+      ]
     }
   }
 }

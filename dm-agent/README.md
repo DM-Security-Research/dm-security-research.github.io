@@ -17,7 +17,7 @@ python -m dm_agent health                       # qué modelos existen hoy
 python -m dm_agent run --inv acme-1 --target /ruta/repo --sensitivity public --sast semgrep --commit <sha>
 python -m dm_agent status --inv acme-1          # hallazgos + tokens por etapa
 python -m dm_agent.bench --data labeled.jsonl   # elegir modelos con TUS datos
-python -m unittest discover -s tests            # 34 pruebas, sin red
+python -m unittest discover -s tests            # 46 pruebas, sin red
 ```
 
 ## Defensas y dónde están
@@ -42,4 +42,4 @@ python -m unittest discover -s tests            # 34 pruebas, sin red
 - Etapa `hypothesize` solo propone; los PoC (`var/labs/<inv>/pocs/<id>.sh` + `<id>.oracle.json`) los escribes tú o Codex.
 - Codex CLI como proveedor `cmd` es un adaptador simple (stdin→stdout), sin tool calling.
 - Recon: `--stages recon --seeds dominio.lab` (subfinder pasivo → filtro → httpx). Todo host descubierto pasa por `Policy.filter_hosts`; lo descartado queda en la tabla `assets` con `in_scope=0`. katana va con `-fs fqdn`. Subfinder pasivo consulta fuentes de terceros: con `egress_lock.sh` hay que permitirlas o fallará.
-- Pendiente: fuzzing (AFL++/Jazzer) como tools.
+- Fuzzing: `--stages fuzz --campaigns campanas.json` con `[{"tool":"afl_fuzz","args":{"target":"...","corpus":"...","out":"...","seconds":300}}]` (o `jazzer_fuzz`). Corre sin red, con `nice`, sin core dumps, tope de duración, rutas solo bajo `allowed_roots` (edita `policy.json`: por defecto `/home/dm-security/security-labs`). Cada crash se deduplica por contenido y se reproduce 2 veces; reproducible => `probable` ("impacto por determinar"), nunca `validado`. Supuestos sin probar con AFL++/Jazzer reales: AFL++ puede exigir `core_pattern` o no arrancar dentro de `unshare`; el objetivo recibe la entrada como fichero (`@@`); las firmas de crash para Jazzer se basan en texto de stderr.

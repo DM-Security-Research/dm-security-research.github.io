@@ -29,6 +29,7 @@ def main(argv=None):
     r.add_argument("--sensitivity", choices=["public", "private", "confidential"], default="confidential")
     r.add_argument("--stages", default="sast,triage,hypothesize,validate")
     r.add_argument("--commit", default="unknown")
+    r.add_argument("--campaigns", default="", help="JSON con [{\"tool\",\"args\"}] para la etapa fuzz")
     r.add_argument("--seeds", default="", help="dominios semilla para la etapa recon, separados por coma")
     r.add_argument("--sast", default="semgrep", help="herramientas SAST separadas por coma")
     r.add_argument("--max-tokens", type=int, default=200_000)
@@ -63,7 +64,8 @@ def main(argv=None):
     scope = (Path(a.target) / "SCOPE.md")
     pipe = Pipeline(a.inv, a.target, state, reg, router, inv["sensitivity"],  # sensibilidad guardada manda
                     scope.read_text() if scope.exists() else "", a.sast.split(","),
-                    labs_dir=home / "labs" / a.inv, seeds=[x for x in a.seeds.split(",") if x])
+                    labs_dir=home / "labs" / a.inv, seeds=[x for x in a.seeds.split(",") if x],
+                    campaigns=_load(a.campaigns) if a.campaigns else [])
     print(pipe.run(a.stages.split(",")))
     print(json.dumps(state.usage_report(a.inv), indent=1))
     return 0

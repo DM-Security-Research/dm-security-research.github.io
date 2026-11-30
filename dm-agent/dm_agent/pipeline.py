@@ -32,13 +32,14 @@ def context_lines(target_dir, rel, line, radius=25, max_chars=4000):
 class Pipeline:
     def __init__(self, inv, target_dir, state, registry, router, sensitivity, scope_md="", sast_tools=(),
                  sast_args=None, labs_dir=None, validator_cfg=None, batch=3,
-                 seeds=(), recon_discovery=("subfinder_passive",), recon_probe=("httpx_probe",)):
+                 campaigns=(), seeds=(), recon_discovery=("subfinder_passive",), recon_probe=("httpx_probe",)):
         self.inv, self.target, self.state = inv, target_dir, state
         self.reg, self.router, self.sens = registry, router, sensitivity
         self.scope, self.sast_tools = scope_md[:3000], list(sast_tools)
         self.sast_args = sast_args or {}
         self.labs = Path(labs_dir) if labs_dir else None
         self.vcfg, self.batch = validator_cfg or {}, batch
+        self.campaigns = list(campaigns)
         self.seeds, self.recon_discovery, self.recon_probe = list(seeds), list(recon_discovery), list(recon_probe)
 
     def sast(self):
@@ -135,13 +136,37 @@ class Pipeline:
         return {"discovered": len(found), "probed": min(len(found), max_hosts),
                 "live": live, "out_of_scope": len(self.state.assets(self.inv, in_scope=False))}
 
+    def fuzz(self):
+        """Campañas [{"tool","args"}]. Cada crash nuevo se reproduce 2 veces en sandbox sin red.
+        Reproducible => 'probable' (crash reproducible, impacto por determinar); si no => 'no_reproducido'.
+        NUNCA 'validado': eso exige PoC con impacto (etapa validate)."""
+        stats = {"crashes": 0, "reproducible": 0}
+        for c in self.campaigns:
+            res = self.reg.call(self.inv, c["tool"], c["args"])
+            for it in res["items"]:
+                if it["rule"] != "fuzz-crash":
+                    continue
+                fid, _ = self.state.upsert_finding(self.inv, it, c["tool"])
+                row = next(f for f in self.state.findings(self.inv) if f["id"] == fid)
+                if row["status"] != "nuevo":
+                    continue  # ya reproducido en una ejecución anterior
+                stats["crashes"] += 1
+                ev = self.reg.reproduce(c["tool"], c["args"], it["file"])
+                self.state.add_evidence(self.inv, fid, ev["ok"], ev)
+                if ev["ok"]:
+                    stats["reproducible"] += 1
+                    self.state.set_status(fid, "probable", "crash reproducible 2/2; impacto por determinar")
+                else:
+                    self.state.set_status(fid, "no_reproducido", ev["reason"])
+        return stats
+
     STAGES = ("sast", "triage", "hypothesize", "validate")
 
     def run(self, stages=STAGES):
         done = []
         try:
             for s in stages:
-                if s not in ("recon",) + self.STAGES:
+                if s not in ("recon", "fuzz") + self.STAGES:
                     raise PolicyError(f"etapa desconocida: {s}")
                 getattr(self, s)()
                 done.append(s)
