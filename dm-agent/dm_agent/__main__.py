@@ -62,8 +62,14 @@ def main(argv=None):
         p.health()
     reg = ToolRegistry(_load(f"{a.conf}/tools.json"), policy, state, home / "runs", a.commit)
     scope = (Path(a.target) / "SCOPE.md")
+    sast_tools = a.sast.split(",")
+    sast_args = {}
+    for tname in sast_tools:  # por defecto: la herramienta SAST escanea el directorio del objetivo
+        props = reg.tools.get(tname, {}).get("schema", {}).get("properties", {})
+        if "path" in props:
+            sast_args[tname] = {"path": a.target}
     pipe = Pipeline(a.inv, a.target, state, reg, router, inv["sensitivity"],  # sensibilidad guardada manda
-                    scope.read_text() if scope.exists() else "", a.sast.split(","),
+                    scope.read_text() if scope.exists() else "", sast_tools, sast_args=sast_args,
                     labs_dir=home / "labs" / a.inv, seeds=[x for x in a.seeds.split(",") if x],
                     campaigns=_load(a.campaigns) if a.campaigns else [])
     print(pipe.run(a.stages.split(",")))

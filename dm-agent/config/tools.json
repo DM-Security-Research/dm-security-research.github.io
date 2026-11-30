@@ -31,7 +31,10 @@
             "maxLength": 300
           }
         }
-      }
+      },
+      "path_args": [
+        "path"
+      ]
     },
     "codeql_results": {
       "description": "Lee un SARIF ya generado por CodeQL (no repite el análisis).",
@@ -54,7 +57,10 @@
             "maxLength": 300
           }
         }
-      }
+      },
+      "path_args": [
+        "sarif"
+      ]
     },
     "httpx_probe": {
       "description": "Sondeo HTTP de UN host permitido.",

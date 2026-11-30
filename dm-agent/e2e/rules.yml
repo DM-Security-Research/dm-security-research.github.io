@@ -1,0 +1,13 @@
+rules:
+  - id: lab.c-strcpy
+    languages: [c]
+    severity: WARNING
+    message: "strcpy sin límite de longitud"
+    pattern: strcpy(...)
+  - id: lab.c-memcpy-variable-size
+    languages: [c]
+    severity: ERROR
+    message: "memcpy con tamaño no constante hacia buffer de pila"
+    patterns:
+      - pattern: memcpy($DST, $SRC, $N)
+      - pattern-not: memcpy($DST, $SRC, sizeof(...))

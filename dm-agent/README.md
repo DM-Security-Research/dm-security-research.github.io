@@ -43,3 +43,9 @@ python -m unittest discover -s tests            # 46 pruebas, sin red
 - Codex CLI como proveedor `cmd` es un adaptador simple (stdin→stdout), sin tool calling.
 - Recon: `--stages recon --seeds dominio.lab` (subfinder pasivo → filtro → httpx). Todo host descubierto pasa por `Policy.filter_hosts`; lo descartado queda en la tabla `assets` con `in_scope=0`. katana va con `-fs fqdn`. Subfinder pasivo consulta fuentes de terceros: con `egress_lock.sh` hay que permitirlas o fallará.
 - Fuzzing: `--stages fuzz --campaigns campanas.json` con `[{"tool":"afl_fuzz","args":{"target":"...","corpus":"...","out":"...","seconds":300}}]` (o `jazzer_fuzz`). Corre sin red, con `nice`, sin core dumps, tope de duración, rutas solo bajo `allowed_roots` (edita `policy.json`: por defecto `/home/dm-security/security-labs`). Cada crash se deduplica por contenido y se reproduce 2 veces; reproducible => `probable` ("impacto por determinar"), nunca `validado`. Supuestos sin probar con AFL++/Jazzer reales: AFL++ puede exigir `core_pattern` o no arrancar dentro de `unshare`; el objetivo recibe la entrada como fichero (`@@`); las firmas de crash para Jazzer se basan en texto de stderr.
+
+## Prueba de extremo a extremo (laboratorio)
+`python3 e2e/run_e2e.py /ruta/trabajo --fuzz-seconds 30` compila `e2e/lab_src/vuln.c` (desbordamiento de pila a propósito),
+y corre `sast → triage → hypothesize → fuzz → validate` con **Semgrep y AFL++ reales** y un **modelo simulado**
+(`e2e/mock_llm.py`, una regla trivial, NO es una IA) que ejercita la ruta HTTP real del enrutador. Comprueba además que repetir
+todo no hace llamadas al modelo ni vuelve a ejecutar herramientas. Requiere `semgrep`, `afl-clang-fast`, `afl-fuzz` y `unshare`.
