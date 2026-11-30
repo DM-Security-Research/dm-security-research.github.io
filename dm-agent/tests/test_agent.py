@@ -408,12 +408,14 @@ class TestFuzz(Base):
             T.sandbox_prefix = orig
         self.assertEqual(self.reg.exec_count, 0)
 
-    def test_fuzzer_has_no_network(self):
-        self.cfg["tools"]["fuzz"]["argv"] = ["bash", "-c",
-            '(exec 3<>/dev/tcp/1.1.1.1/53) 2>/dev/null && echo NET > "$0/net" || echo NONET > "$0/net"', "{out}"]
+    def test_fuzzer_runs_in_separate_net_namespace(self):
+        # Discriminante: compara el namespace de red del hijo con el nuestro.
+        # (Un test de conectividad no sirve: el contenedor puede no tener red igualmente.)
+        self.cfg["tools"]["fuzz"]["argv"] = ["bash", "-c", 'readlink /proc/self/ns/net > "$0/ns"', "{out}"]
         (self.root / "out").mkdir()
         self.reg.call("i", "fuzz", self.args)
-        self.assertEqual((self.root / "out" / "net").read_text().strip(), "NONET")
+        child = (self.root / "out" / "ns").read_text().strip()
+        self.assertNotEqual(child, os.readlink("/proc/self/ns/net"))
 
     def test_flaky_crash_not_reproducible(self):
         ev = self.reg.reproduce("fuzz", {**self.args, "target": self.flaky}, str(self.write_crash("BOOM")))
