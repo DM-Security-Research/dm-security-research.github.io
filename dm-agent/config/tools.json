@@ -1,0 +1,32 @@
+{
+  "_nota": "Adapta argv/version_cmd a tus binarios en /home/dm-security/security-tools/bin/. {campo} se sustituye dentro de UN solo elemento argv (sin shell). level: 0 SAST, 1 build/fuzz local, 2 red a hosts permitidos, 3 manual.",
+  "tools": {
+    "semgrep": {
+      "description": "SAST con Semgrep sobre el árbol del objetivo.", "level": 0, "parser": "sarif", "timeout": 900,
+      "argv": ["semgrep", "scan", "--sarif", "--quiet", "--config", "auto", "{path}"],
+      "version_cmd": ["semgrep", "--version"],
+      "schema": {"type": "object", "required": ["path"], "additionalProperties": false,
+                 "properties": {"path": {"type": "string", "maxLength": 300}}}
+    },
+    "codeql_results": {
+      "description": "Lee un SARIF ya generado por CodeQL (no repite el análisis).", "level": 0, "parser": "sarif",
+      "argv": ["cat", "{sarif}"], "nice": false,
+      "schema": {"type": "object", "required": ["sarif"], "additionalProperties": false,
+                 "properties": {"sarif": {"type": "string", "maxLength": 300}}}
+    },
+    "httpx_probe": {
+      "description": "Sondeo HTTP de UN host permitido.", "level": 2, "parser": "lines", "timeout": 120,
+      "argv": ["httpx", "-silent", "-u", "{target}"], "host_args": ["target"],
+      "version_cmd": ["httpx", "-version"],
+      "schema": {"type": "object", "required": ["target"], "additionalProperties": false,
+                 "properties": {"target": {"type": "string", "maxLength": 200}}}
+    },
+    "nuclei_scan": {
+      "description": "Nuclei contra UN host de laboratorio permitido.", "level": 2, "parser": "lines", "timeout": 900,
+      "argv": ["nuclei", "-u", "{target}", "-jsonl", "-silent", "-duc", "-ni"], "host_args": ["target"],
+      "version_cmd": ["nuclei", "-version"], "ruleset_cmd": ["nuclei", "-templates-version"],
+      "schema": {"type": "object", "required": ["target"], "additionalProperties": false,
+                 "properties": {"target": {"type": "string", "maxLength": 200}}}
+    }
+  }
+}

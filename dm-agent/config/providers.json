@@ -1,0 +1,20 @@
+{
+  "_nota": "Orden = prioridad. data_policy: may_train | unknown | no_train | local. 'public' acepta todas; 'private' y 'confidential' SOLO no_train/local. Verifica modelos con: python -m dm_agent health. Las claves van en variables de entorno, nunca aquí.",
+  "providers": [
+    {"name": "nvidia-v4-flash", "type": "openai", "base_url": "https://integrate.api.nvidia.com/v1",
+     "api_key_env": "NVIDIA_API_KEY", "model": "deepseek-ai/deepseek-v4-flash", "roles": ["triage"],
+     "data_policy": "unknown", "rpm": 35, "supports_tools": true},
+    {"name": "nvidia-v4-pro", "type": "openai", "base_url": "https://integrate.api.nvidia.com/v1",
+     "api_key_env": "NVIDIA_API_KEY", "model": "deepseek-ai/deepseek-v4-pro", "roles": ["triage", "reason"],
+     "data_policy": "unknown", "rpm": 35},
+    {"name": "nvidia-glm", "type": "openai", "base_url": "https://integrate.api.nvidia.com/v1",
+     "api_key_env": "NVIDIA_API_KEY", "model": "z-ai/glm-5.2", "roles": ["triage", "reason"],
+     "data_policy": "unknown", "rpm": 35},
+    {"name": "groq-gpt-oss", "type": "openai", "base_url": "https://api.groq.com/openai/v1",
+     "api_key_env": "GROQ_API_KEY", "model": "openai/gpt-oss-120b", "roles": ["triage", "reason"],
+     "data_policy": "unknown", "rpm": 25},
+    {"name": "codex-cli", "type": "cmd", "argv": ["codex", "exec", "-"], "roles": ["heavy", "reason"],
+     "data_policy": "no_train", "supports_tools": false, "rpm": 6, "timeout": 900,
+     "_nota": "Pon data_policy=no_train SOLO tras verificar que el entrenamiento está apagado en tu cuenta."}
+  ]
+}

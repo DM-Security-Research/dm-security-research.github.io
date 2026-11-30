@@ -1,0 +1,137 @@
+"""Registro de herramientas. El modelo NUNCA recibe un shell: solo llama a
+herramientas definidas en config/tools.json con esquema JSON. Cada ejecución:
+política -> huella/caché -> subprocess (argv, sin shell, timeout, nice) ->
+resumen determinista (el resultado crudo queda en disco)."""
+import json, os, subprocess, shutil
+from pathlib import Path
+
+from .policy import Policy, PolicyError, check_arg_value
+from .schema import validate
+from .state import State, fingerprint
+
+MAX_RAW = 5_000_000  # bytes guardados por ejecución
+
+
+# ---------- parsers: crudo -> tabla compacta ----------
+def parse_sarif(text, cap=200):
+    data = json.loads(text)
+    out, seen = [], set()
+    for run in data.get("runs", []):
+        for r in run.get("results", []):
+            loc = (r.get("locations") or [{}])[0].get("physicalLocation", {})
+            f = loc.get("artifactLocation", {}).get("uri", "?")
+            line = loc.get("region", {}).get("startLine", 0)
+            rule = r.get("ruleId", "?")
+            k = (f, line, rule)
+            if k in seen:
+                continue
+            seen.add(k)
+            out.append({"file": f, "line": line, "rule": rule,
+                        "msg": (r.get("message", {}).get("text", ""))[:200]})
+            if len(out) >= cap:
+                return out
+    return out
+
+
+def parse_lines(text, cap=200):
+    return [{"file": "-", "line": 0, "rule": "line", "msg": l[:200]}
+            for l in text.splitlines()[:cap] if l.strip()]
+
+
+PARSERS = {"sarif": parse_sarif, "lines": parse_lines}
+
+
+class ToolRegistry:
+    def __init__(self, cfg: dict, policy: Policy, state: State, run_dir: str, commit="unknown"):
+        self.tools = cfg["tools"]
+        self.policy, self.state = policy, state
+        self.run_dir = Path(run_dir)
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        self.commit = commit
+        self._ver = {}
+        self.exec_count = 0  # para pruebas: cuántas ejecuciones reales
+
+    # --- lo que ve el modelo ---
+    def specs_for_model(self, max_level=2):
+        return [{"type": "function", "function": {
+            "name": n, "description": t.get("description", ""), "parameters": t["schema"]}}
+            for n, t in self.tools.items() if t.get("level", 3) <= max_level]
+
+    def _version(self, name):
+        if name not in self._ver:
+            t = self.tools[name]
+            v = ["?", "?"]
+            for i, key in enumerate(("version_cmd", "ruleset_cmd")):
+                cmd = t.get(key)
+                if cmd:
+                    try:
+                        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+                        v[i] = (r.stdout or r.stderr).strip()[:100]
+                    except Exception:
+                        v[i] = "error"
+            self._ver[name] = tuple(v)
+        return self._ver[name]
+
+    def call(self, inv, name, args, summarize_cap=200):
+        """Punto único de ejecución. Devuelve dict compacto para el modelo."""
+        if name not in self.tools:  # p.ej. herramienta inventada o inyectada
+            raise PolicyError(f"herramienta desconocida: {name}")
+        t = self.tools[name]
+        errs = validate(args, t["schema"])
+        if errs:
+            raise PolicyError(f"args inválidos: {errs}")
+        for k, v in args.items():
+            check_arg_value(k, v)
+        hosts = [args[k] for k in t.get("host_args", []) if k in args]
+        self.policy.check(name, t.get("level", 3), hosts)
+
+        ver, rules = self._version(name)
+        fp = fingerprint(name, ver, rules, self.commit, args)
+        cached = self.state.get_run(fp)
+        if cached:  # 0 tokens, 0 ejecución
+            return self._summary(cached["out_path"], t, name, fp, True, summarize_cap)
+
+        argv = [self._subst(a, args) for a in t["argv"]]
+        if t.get("nice", True) and shutil.which("nice"):
+            argv = ["nice", "-n", "10"] + argv
+        try:
+            r = subprocess.run(argv, capture_output=True, timeout=t.get("timeout", 600),
+                               env=self._env(), cwd=t.get("cwd") or None)
+            out, rc = r.stdout[:MAX_RAW], r.returncode
+        except subprocess.TimeoutExpired as e:
+            out, rc = (e.stdout or b"")[:MAX_RAW], 124
+        self.exec_count += 1
+        out_path = str(self.run_dir / f"{fp}.out")
+        Path(out_path).write_bytes(out)
+        self.state.put_run(fp, inv, name, args, out_path, rc)
+        return self._summary(out_path, t, name, fp, False, summarize_cap)
+
+    @staticmethod
+    def _subst(token, args):
+        # Cada placeholder se sustituye DENTRO de un único elemento argv.
+        for k, v in args.items():
+            token = token.replace("{" + k + "}", str(v))
+        return token
+
+    @staticmethod
+    def _env():
+        keep = ("PATH", "HOME", "LANG", "JAVA_HOME")
+        return {k: os.environ[k] for k in keep if k in os.environ}  # sin claves de API
+
+    def _summary(self, out_path, t, name, fp, cached, cap):
+        text = Path(out_path).read_text(errors="replace")
+        parser = PARSERS[t.get("parser", "lines")]
+        try:
+            items = parser(text, cap)
+        except Exception as e:
+            items = [{"file": "-", "line": 0, "rule": "parse_error", "msg": str(e)[:200]}]
+        return {"tool": name, "fingerprint": fp, "cached": cached, "count": len(items),
+                "items": items, "raw_path": out_path}
+
+    def get_raw(self, fp, offset=0, limit=4000):
+        """Para la herramienta get_finding/get_raw: el modelo pide más detalle
+        sin que el resumen original lo haya perdido."""
+        run = self.state.get_run(fp)
+        if not run:
+            raise PolicyError("huella desconocida")
+        return Path(run["out_path"]).read_text(errors="replace")[offset:offset + limit]

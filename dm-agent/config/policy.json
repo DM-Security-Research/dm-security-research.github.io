@@ -1,0 +1,6 @@
+{
+  "_nota": "Lista blanca. Edítala por investigación. El cortafuegos de salida (scripts/egress_lock.sh) es la barrera dura; esto es la capa de aplicación.",
+  "allowed_hosts": ["lab.example.test", "*.lab.example.test"],
+  "allowed_cidrs": ["127.0.0.0/8"],
+  "max_auto_level": 2
+}
