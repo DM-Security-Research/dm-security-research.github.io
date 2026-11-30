@@ -2,7 +2,7 @@
 herramientas definidas en config/tools.json con esquema JSON. Cada ejecución:
 política -> huella/caché -> subprocess (argv, sin shell, timeout, nice) ->
 resumen determinista (el resultado crudo queda en disco)."""
-import hashlib, json, os, resource, subprocess, shutil
+import hashlib, json, os, re, resource, subprocess, shutil
 from pathlib import Path
 
 from .policy import Policy, PolicyError, check_arg_value
@@ -66,7 +66,62 @@ def parse_hosts(text, cap=500):
     return out
 
 
-PARSERS = {"sarif": parse_sarif, "lines": parse_lines, "hosts": parse_hosts, "none": lambda text, cap=0: []}
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def _short(s, n=140):
+    s = re.sub(r"\d{20,}", lambda m: m.group()[:6] + "…", s)  # uint256 gigantes
+    return s[:n]
+
+
+def parse_echidna(text, cap=50):
+    """Salida de TEXTO de Echidna (el JSON pesa decenas de KB de cobertura: no sirve para el modelo)."""
+    t = _ANSI.sub("", text)
+    m = re.search(r"Analyzing contract: (\S+?):(\w+)", t)
+    file = m.group(1) if m else "echidna"
+    out = []
+    for name in dict.fromkeys(re.findall(r"^(\w+): failed!", t, re.M)):
+        blk = re.search(rf"Test {re.escape(name)} falsified!\s*Call sequence:\n(.*?)\n\s*\n", t, re.S)
+        calls = []
+        for ln in (blk.group(1).splitlines() if blk else []):
+            ln = re.sub(r" from: 0x0*(\w+).*$", r" from:\1", ln.strip())
+            calls.append(_short(ln, 90))
+        out.append({"file": file, "line": 0, "rule": f"echidna:{name}", "msg": ("; ".join(calls[:8]))[:400]})
+        if len(out) >= cap:
+            break
+    return out
+
+
+def parse_medusa(text, cap=50):
+    t = _ANSI.sub("", text)
+    out = []
+    for seg in t.split("[FAILED]")[1:]:
+        name = seg.splitlines()[0].strip()
+        calls = [_short(c, 90) for c in re.findall(r"^\d+\) (.+?) \(block=", seg, re.M)]
+        out.append({"file": "medusa", "line": 0, "rule": f"medusa:{name}"[:120], "msg": ("; ".join(calls[:8]))[:400]})
+        if len(out) >= cap:
+            break
+    return out
+
+
+_JOERN = re.compile(r"Result:\s*([\d.]+)\s*:\s*(.+?):\s*([^\s:]+):(\d+)")
+
+
+def parse_joern(text, cap=200):
+    """TOLERANTE y SIN PROBAR con tu Joern 4.x: formato supuesto de joern-scan
+    ('Result: 8.0 : <título>: archivo:línea:función'). Ajusta si difiere."""
+    out = []
+    for ln in text.splitlines():
+        m = _JOERN.search(ln)
+        if m:
+            out.append({"file": m.group(3), "line": int(m.group(4)), "rule": "joern:" + m.group(2).strip()[:80],
+                        "msg": f"score={m.group(1)}"})
+        if len(out) >= cap:
+            break
+    return out
+
+
+PARSERS = {"echidna": parse_echidna, "medusa": parse_medusa, "joern": parse_joern, "sarif": parse_sarif, "lines": parse_lines, "hosts": parse_hosts, "none": lambda text, cap=0: []}
 
 
 def _limits():
@@ -86,10 +141,11 @@ class ToolRegistry:
         self.exec_count = 0  # para pruebas: cuántas ejecuciones reales
 
     # --- lo que ve el modelo ---
-    def specs_for_model(self, max_level=2):
+    def specs_for_model(self, max_level=2, only=None):
         return [{"type": "function", "function": {
             "name": n, "description": t.get("description", ""), "parameters": t["schema"]}}
-            for n, t in self.tools.items() if t.get("level", 3) <= max_level]
+            for n, t in self.tools.items()
+            if t.get("level", 3) <= max_level and (only is None or n in only)]
 
     def _version(self, name):
         if name not in self._ver:
@@ -137,12 +193,19 @@ class ToolRegistry:
         for d in t.get("mkdirs", []):
             if d in args:
                 os.makedirs(args[d], exist_ok=True)  # ya validado dentro de allowed_roots
-        argv = sbx + [self._subst(a, args) for a in t["argv"]]
+        sargs = {**t.get("consts", {}), **args}  # consts: valores fijos de tools.json (p.ej. plugin de SpotBugs)
+        cwd = t.get("cwd") or None
+        if t.get("cwd_from"):  # herramientas que escriben artefactos en el cwd (echidna, medusa, joern)
+            if t["cwd_from"] not in t.get("path_args", []):
+                raise PolicyError("cwd_from debe estar en path_args")
+            p = Path(args[t["cwd_from"]])
+            cwd = str(p if p.is_dir() else p.parent)
+        argv = sbx + [self._subst(a, sargs) for a in t["argv"]]
         if t.get("nice", True) and shutil.which("nice"):
             argv = ["nice", "-n", "10"] + argv
         try:
             r = subprocess.run(argv, capture_output=True, timeout=t.get("timeout", 600),
-                               env=self._env(t.get("env")), cwd=t.get("cwd") or None,
+                               env=self._env(t.get("env")), cwd=cwd,
                                preexec_fn=_limits if t.get("sandbox") else None)
             out, rc = r.stdout[:MAX_RAW], r.returncode
         except subprocess.TimeoutExpired as e:

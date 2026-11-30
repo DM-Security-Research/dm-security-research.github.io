@@ -1,0 +1,233 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Slither",
+          "informationUri": "https://github.com/crytic/slither",
+          "version": "0.11.6",
+          "rules": [
+            {
+              "id": "0-1-arbitrary-send-eth",
+              "name": "arbitrary-send-eth",
+              "properties": {
+                "precision": "high",
+                "security-severity": "8.0"
+              },
+              "shortDescription": {
+                "text": "Functions that send Ether to arbitrary destinations"
+              },
+              "help": {
+                "text": "Ensure that an arbitrary user cannot withdraw unauthorized funds."
+              }
+            },
+            {
+              "id": "0-1-reentrancy-eth",
+              "name": "reentrancy-eth",
+              "properties": {
+                "precision": "high",
+                "security-severity": "8.0"
+              },
+              "shortDescription": {
+                "text": "Reentrancy vulnerabilities"
+              },
+              "help": {
+                "text": "Apply the [`check-effects-interactions pattern`](http://solidity.readthedocs.io/en/v0.4.21/security-considerations.html#re-entrancy)."
+              }
+            },
+            {
+              "id": "3-0-solc-version",
+              "name": "solc-version",
+              "properties": {
+                "precision": "very-high",
+                "security-severity": "0.0"
+              },
+              "shortDescription": {
+                "text": "Incorrect versions of Solidity"
+              },
+              "help": {
+                "text": "\nDeploy with a recent version of Solidity (at least 0.8.0) with no known severe issues.\n\nUse a simple pragma version that allows any of these versions.\nConsider using the latest version of Solidity for testing."
+              }
+            },
+            {
+              "id": "3-0-low-level-calls",
+              "name": "low-level-calls",
+              "properties": {
+                "precision": "very-high",
+                "security-severity": "0.0"
+              },
+              "shortDescription": {
+                "text": "Low-level calls"
+              },
+              "help": {
+                "text": "Avoid low-level calls. Check the call success. If the call is meant for a contract, check for code existence."
+              }
+            },
+            {
+              "id": "3-0-naming-convention",
+              "name": "naming-convention",
+              "properties": {
+                "precision": "very-high",
+                "security-severity": "0.0"
+              },
+              "shortDescription": {
+                "text": "Conformance to Solidity naming conventions"
+              },
+              "help": {
+                "text": "Follow the Solidity [naming convention](https://solidity.readthedocs.io/en/v0.4.25/style-guide.html#naming-conventions)."
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "0-1-arbitrary-send-eth",
+          "message": {
+            "text": "VaultTest.leak(uint256) (Vault.sol#22) sends eth to arbitrary user\n\tDangerous calls:\n\t- address(msg.sender).transfer(a) (Vault.sol#22)\n",
+            "markdown": "[VaultTest.leak(uint256)](Vault.sol#L22) sends eth to arbitrary user\n\tDangerous calls:\n\t- [address(msg.sender).transfer(a)](Vault.sol#L22)\n"
+          },
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Vault.sol"
+                },
+                "region": {
+                  "startLine": 22,
+                  "endLine": 22
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "id": "629ea41a2a40e4d402cdf0955f0cd68a5295cd7f696f76bd068726f70bcd90cf"
+          }
+        },
+        {
+          "ruleId": "0-1-reentrancy-eth",
+          "message": {
+            "text": "Reentrancy in Vault.withdraw(uint256) (Vault.sol#8-13):\n\tExternal calls:\n\t- (ok,None) = msg.sender.call{value: amt}() (Vault.sol#10)\n\tState variables written after the call(s):\n\t- balances[msg.sender] -= amt (Vault.sol#12)\n\tVault.balances (Vault.sol#5) can be used in cross function reentrancies:\n\t- Vault.balances (Vault.sol#5)\n\t- Vault.deposit() (Vault.sol#7)\n\t- Vault.withdraw(uint256) (Vault.sol#8-13)\n",
+            "markdown": "Reentrancy in [Vault.withdraw(uint256)](Vault.sol#L8-L13):\n\tExternal calls:\n\t- [(ok,None) = msg.sender.call{value: amt}()](Vault.sol#L10)\n\tState variables written after the call(s):\n\t- [balances[msg.sender] -= amt](Vault.sol#L12)\n\t[Vault.balances](Vault.sol#L5) can be used in cross function reentrancies:\n\t- [Vault.balances](Vault.sol#L5)\n\t- [Vault.deposit()](Vault.sol#L7)\n\t- [Vault.withdraw(uint256)](Vault.sol#L8-L13)\n"
+          },
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Vault.sol"
+                },
+                "region": {
+                  "startLine": 8,
+                  "endLine": 13
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "id": "206459113d8005273a449d9ed3dd61b6d522d9f6f177d99116dd73c9147530c8"
+          }
+        },
+        {
+          "ruleId": "3-0-solc-version",
+          "message": {
+            "text": "Version constraint ^0.8.20 contains known severe issues (https://solidity.readthedocs.io/en/latest/bugs.html)\n\t- VerbatimInvalidDeduplication\n\t- FullInlinerNonExpressionSplitArgumentEvaluationOrder\n\t- MissingSideEffectsOnSelectorAccess.\nIt is used by:\n\t- ^0.8.20 (Vault.sol#2)\n",
+            "markdown": "Version constraint ^0.8.20 contains known severe issues (https://solidity.readthedocs.io/en/latest/bugs.html)\n\t- VerbatimInvalidDeduplication\n\t- FullInlinerNonExpressionSplitArgumentEvaluationOrder\n\t- MissingSideEffectsOnSelectorAccess.\nIt is used by:\n\t- [^0.8.20](Vault.sol#L2)\n"
+          },
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Vault.sol"
+                },
+                "region": {
+                  "startLine": 2,
+                  "endLine": 2
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "id": "ce16635412d0b6b145830cc05774d7bb302107cd0d337c19d9943d543a78532d"
+          }
+        },
+        {
+          "ruleId": "3-0-low-level-calls",
+          "message": {
+            "text": "Low level call in Vault.withdraw(uint256) (Vault.sol#8-13):\n\t- (ok,None) = msg.sender.call{value: amt}() (Vault.sol#10)\n",
+            "markdown": "Low level call in [Vault.withdraw(uint256)](Vault.sol#L8-L13):\n\t- [(ok,None) = msg.sender.call{value: amt}()](Vault.sol#L10)\n"
+          },
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Vault.sol"
+                },
+                "region": {
+                  "startLine": 8,
+                  "endLine": 13
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "id": "9b37fe70f1cce7a47679bb9a57f426fa0614f43ab3244ed36df2a8560556923e"
+          }
+        },
+        {
+          "ruleId": "3-0-naming-convention",
+          "message": {
+            "text": "Function VaultTest.property_solvent() (Vault.sol#20) is not in mixedCase\n",
+            "markdown": "Function [VaultTest.property_solvent()](Vault.sol#L20) is not in mixedCase\n"
+          },
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Vault.sol"
+                },
+                "region": {
+                  "startLine": 20,
+                  "endLine": 20
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "id": "36b661c231e00d16247e3429d4d6711c1ced7121085ee82a161e27e1085a2896"
+          }
+        },
+        {
+          "ruleId": "3-0-naming-convention",
+          "message": {
+            "text": "Function Vault.tx_origin_auth() (Vault.sol#14) is not in mixedCase\n",
+            "markdown": "Function [Vault.tx_origin_auth()](Vault.sol#L14) is not in mixedCase\n"
+          },
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Vault.sol"
+                },
+                "region": {
+                  "startLine": 14,
+                  "endLine": 14
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "id": "8fbc67f1d9d7ccc4364e4f57afe285b7527e4fd6e06490c75bbb3d45fa2bf5a2"
+          }
+        }
+      ]
+    }
+  ]
+}

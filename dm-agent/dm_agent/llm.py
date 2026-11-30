@@ -180,7 +180,8 @@ class Router:
                 for tc in msg.get("tool_calls") or []:
                     fn = tc.get("function", {})
                     try:
-                        a = json.loads(fn.get("arguments") or "{}")
+                        raw = fn.get("arguments") or "{}"
+                        a = raw if isinstance(raw, dict) else json.loads(raw)
                     except ValueError:
                         bad = "tool call con JSON roto"
                         break

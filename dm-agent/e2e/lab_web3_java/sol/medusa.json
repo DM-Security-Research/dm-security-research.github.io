@@ -1,0 +1,3 @@
+{"fuzzing":{"workers":2,"workerResetLimit":50,"timeout":20,"testLimit":0,"callSequenceLength":20,"targetContracts":["VaultTest"],
+"testing":{"stopOnFailedTest":true,"propertyTesting":{"enabled":true,"testPrefixes":["property_"]},"assertionTesting":{"enabled":false},"optimizationTesting":{"enabled":false}}},
+"compilation":{"platform":"crytic-compile","platformConfig":{"target":"Vault.sol","solcVersion":"","exportDirectory":"","args":[]}}}

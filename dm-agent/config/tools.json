@@ -1,5 +1,5 @@
 {
-  "_nota": "Adapta argv/version_cmd a tus binarios en /home/dm-security/security-tools/bin/. {campo} se sustituye dentro de UN solo elemento argv (sin shell). level: 0 SAST, 1 build/fuzz local, 2 red a hosts permitidos, 3 manual. Recon: subfinder_passive/katana/naabu/httpx. AVISO: subfinder pasivo consulta fuentes de terceros; si usas egress_lock.sh debes permitir sus hosts o el recon fallará. Todo host descubierto se filtra con la lista blanca antes de usarse. Fuzzing (L1): corre en sandbox SIN red (unshare -rn o sandbox_cmd), nice, sin core dumps; solo rutas bajo allowed_roots; el binario objetivo debe ser ejecutable dentro de allowed_roots; 'seconds' tiene tope. AFL++ puede exigir ajustes del sistema (core_pattern) o no arrancar dentro de unshare: prueba a mano antes.",
+  "_nota": "Adapta argv/version_cmd a tus binarios en /home/dm-security/security-tools/bin/. {campo} se sustituye dentro de UN solo elemento argv (sin shell). level: 0 SAST, 1 build/fuzz local, 2 red a hosts permitidos, 3 manual. Recon: subfinder_passive/katana/naabu/httpx. AVISO: subfinder pasivo consulta fuentes de terceros; si usas egress_lock.sh debes permitir sus hosts o el recon fallará. Todo host descubierto se filtra con la lista blanca antes de usarse. Fuzzing (L1): corre en sandbox SIN red (unshare -rn o sandbox_cmd), nice, sin core dumps; solo rutas bajo allowed_roots; el binario objetivo debe ser ejecutable dentro de allowed_roots; 'seconds' tiene tope. AFL++ puede exigir ajustes del sistema (core_pattern) o no arrancar dentro de unshare: prueba a mano antes. Web3/Java: slither_scan, spotbugs_scan, echidna_fuzz, medusa_fuzz (probados con binarios reales en un lab, ver tests/fixtures); joern_scan SIN PROBAR.",
   "tools": {
     "semgrep": {
       "description": "SAST con Semgrep sobre el árbol del objetivo.",
@@ -400,6 +400,212 @@
       "pathlist_args": [
         "classpath"
       ]
+    },
+    "slither_scan": {
+      "description": "Slither (Solidity) sobre un .sol o directorio del proyecto. Devuelve hallazgos SARIF compactos.",
+      "level": 0,
+      "parser": "sarif",
+      "timeout": 900,
+      "argv": [
+        "slither",
+        "{path}",
+        "--sarif",
+        "-"
+      ],
+      "path_args": [
+        "path"
+      ],
+      "cwd_from": "path",
+      "version_cmd": [
+        "slither",
+        "--version"
+      ],
+      "schema": {
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 400
+          }
+        }
+      }
+    },
+    "spotbugs_scan": {
+      "description": "SpotBugs + Find Security Bugs sobre un directorio de .class o un .jar compilado.",
+      "level": 0,
+      "parser": "sarif",
+      "timeout": 900,
+      "consts": {
+        "fsb": "/home/dm-security/security-tools/lib/findsecbugs-plugin.jar"
+      },
+      "argv": [
+        "spotbugs",
+        "-textui",
+        "-sarif",
+        "-low",
+        "-effort:max",
+        "-pluginList",
+        "{fsb}",
+        "{classes}"
+      ],
+      "path_args": [
+        "classes"
+      ],
+      "version_cmd": [
+        "spotbugs",
+        "-version"
+      ],
+      "schema": {
+        "type": "object",
+        "required": [
+          "classes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "classes": {
+            "type": "string",
+            "maxLength": 400
+          }
+        }
+      }
+    },
+    "joern_scan": {
+      "description": "Joern (joern-scan) sobre un directorio de código. SIN PROBAR: ajusta argv/parser a tu Joern 4.x.",
+      "level": 0,
+      "parser": "joern",
+      "timeout": 1800,
+      "argv": [
+        "joern-scan",
+        "{path}"
+      ],
+      "path_args": [
+        "path",
+        "work"
+      ],
+      "cwd_from": "work",
+      "mkdirs": [
+        "work"
+      ],
+      "version_cmd": [
+        "joern",
+        "--version"
+      ],
+      "schema": {
+        "type": "object",
+        "required": [
+          "path",
+          "work"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "work": {
+            "type": "string",
+            "maxLength": 400
+          }
+        }
+      }
+    },
+    "echidna_fuzz": {
+      "description": "Echidna (propiedades echidna_*) sobre un contrato Solidity. Duración acotada por test-limit.",
+      "level": 1,
+      "sandbox": true,
+      "parser": "echidna",
+      "timeout": 1800,
+      "argv": [
+        "echidna",
+        "{path}",
+        "--contract",
+        "{contract}",
+        "--test-mode",
+        "property",
+        "--test-limit",
+        "{limit}",
+        "--seq-len",
+        "20",
+        "--disable-slither"
+      ],
+      "path_args": [
+        "path"
+      ],
+      "cwd_from": "path",
+      "version_cmd": [
+        "echidna",
+        "--version"
+      ],
+      "schema": {
+        "type": "object",
+        "required": [
+          "path",
+          "contract",
+          "limit"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "contract": {
+            "type": "string",
+            "pattern": "[A-Za-z0-9_$]{1,100}"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 500000
+          }
+        }
+      }
+    },
+    "medusa_fuzz": {
+      "description": "Medusa (propiedades property_*) con un medusa.json existente. Duración acotada.",
+      "level": 1,
+      "sandbox": true,
+      "parser": "medusa",
+      "timeout": 1900,
+      "argv": [
+        "medusa",
+        "fuzz",
+        "--config",
+        "{config}",
+        "--timeout",
+        "{seconds}"
+      ],
+      "path_args": [
+        "config"
+      ],
+      "cwd_from": "config",
+      "version_cmd": [
+        "medusa",
+        "--version"
+      ],
+      "schema": {
+        "type": "object",
+        "required": [
+          "config",
+          "seconds"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "config": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "seconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 1800
+          }
+        }
+      }
     }
   }
 }

@@ -1,0 +1,37 @@
+[1m[32m⇾[0m[0m [1mReading the configuration file at: [1mmedusa.json[0m[0m
+[1m[32m⇾[0m[0m [1mCompiling targets with [1mcrytic-compile[0m[0m
+[1m[32m⇾[0m[0m [1mRunning command:
+/usr/local/bin/crytic-compile Vault.sol --export-format solc[0m
+[1m[32m⇾[0m[0m [1mFinished compiling targets in 0s[0m
+[1m[32m⇾[0m[0m [1mNo Slither cached results found at slither_results.json[0m
+[1m[32m⇾[0m[0m [1mRunning Slither:
+/usr/local/bin/slither Vault.sol --ignore-compile --print echidna --json -[0m
+[1m[32m⇾[0m[0m [1mFinished running Slither in 1s[0m
+[1m[32m⇾[0m[0m [1mRunning with a timeout of [1m20[0m[1m seconds[0m[0m
+[1m[32m⇾[0m[0m [1mInitializing corpus[0m
+[1m[32m⇾[0m[0m [1mSetting up test chain[0m
+[1m[32m⇾[0m[0m [1mFinished setting up test chain[0m
+[1m[32m⇾[0m[0m [1mFuzzing with [1m2[0m workers[0m
+[1m[32m⇾[0m[0m [1m[1m[32m[NOT STARTED] [0m[0m[1mProperty Test: VaultTest.property_solvent()[0m[0m
+[1m[32m⇾[0m[0m [1m[1mfuzz: [0melapsed: [1m0s[0m, calls: [1m0 (0/sec)[0m, seq/s: [1m0[0m, branches hit: [1m3[0m, corpus: [1m0[0m, failures: [1m0/0[0m, gas/s: [1m0[0m[0m
+[1m[32m⇾[0m[0m [1m[Worker 0] Shrinking call sequence for [1m[32mProperty Test: VaultTest.property_solvent()[0m[0m[1m with [0m[1m8[0m[1m call(s)[0m[0m
+[1m[32m⇾[0m[0m [1m[Worker 1] Shrinking call sequence for [1m[32mProperty Test: VaultTest.property_solvent()[0m[0m[1m with [0m[1m18[0m[1m call(s)[0m[0m
+[1m[32m⇾[0m[0m [1mFuzzer stopped, test results follow below ...[0m
+[1m[32m⇾[0m[0m [1m[1m[31m[FAILED] [0m[0m[1mProperty Test: VaultTest.property_solvent()[0m
+Test for method "VaultTest.property_solvent()" failed after the following call sequence:
+[1m[Call Sequence][0m
+1) VaultTest.deposit()() (block=42426, time=721249, gas=12500000, gasprice=1, value=13326992192981949697, sender=0x30000)
+2) VaultTest.withdraw(uint256)(1) (block=42426, time=721249, gas=12500000, gasprice=1, value=0, sender=0x30000)
+[1m[Execution Trace][0m
+ => [1m[34m[call] [0m[0mVaultTest.withdraw(uint256)(1) (addr=0xA647ff3c36cFab592509E13860ab8c4F28781a66, value=0, sender=0x30000)
+	 => [1m[34m[call] [0m[0m(addr=0x30000, value=1, sender=0xA647ff3c36cFab592509E13860ab8c4F28781a66)
+	 => [1m[32m[return ()][0m[0m
+
+[1m[Property Test Execution Trace][0m
+[1m[Execution Trace][0m
+ => [1m[34m[call] [0m[0mVaultTest.property_solvent()() (addr=0xA647ff3c36cFab592509E13860ab8c4F28781a66, value=0, sender=0x10000)
+	 => [1m[32m[return (false)][0m[0m
+[0m
+[1m[32m⇾[0m[0m [1mTest summary: [1m[32m0[0m[0m test(s) passed, [1m[31m1[0m[0m test(s) failed[0m
+[1m[32m⇾[0m[0m [1mhtml report(s) saved to: crytic-export/coverage/coverage_report.html[0m
+[1m[32m⇾[0m[0m [1mlcov report(s) saved to: crytic-export/coverage/lcov.info[0m

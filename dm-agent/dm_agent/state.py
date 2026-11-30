@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS evidence(
   detail TEXT, ts REAL);
 CREATE TABLE IF NOT EXISTS assets(
   inv TEXT, host TEXT, source TEXT, in_scope INTEGER, ts REAL, PRIMARY KEY(inv,host));
+CREATE TABLE IF NOT EXISTS trace(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, inv TEXT, finding_id INTEGER, step INTEGER,
+  tool TEXT, args TEXT, result TEXT, ts REAL);
 CREATE TABLE IF NOT EXISTS usage(
   id INTEGER PRIMARY KEY AUTOINCREMENT, inv TEXT, stage TEXT, model TEXT,
   prompt INTEGER, completion INTEGER, ts REAL);
@@ -98,6 +101,16 @@ class State:
             sql += " AND in_scope=?"
             p.append(int(in_scope))
         return [dict(r) for r in self._x(sql, p)]
+
+    def add_trace(self, inv, fid, step, tool, args, result):
+        self._x("INSERT INTO trace(inv,finding_id,step,tool,args,result,ts) VALUES(?,?,?,?,?,?,?)",
+                (inv, fid, step, tool, json.dumps(args, sort_keys=True)[:500], result, time.time()))
+
+    def trace(self, inv, fid=None):
+        sql, p = "SELECT step,tool,args,result FROM trace WHERE inv=?", [inv]
+        if fid:
+            sql += " AND finding_id=?"; p.append(fid)
+        return [dict(r) for r in self._x(sql + " ORDER BY id", p)]
 
     # --- tokens ---
     def add_usage(self, inv, stage, model, prompt, completion):

@@ -7,8 +7,8 @@ No instala ni reinstala nada: `config/tools.json` apunta a tus binarios.
 Esta carpeta vive dentro de un repo de GitHub Pages: todo lo que se haga `push` allí se publica.
 Cópiala a `/home/dm-security/security-tools/agent/` y no la comitees aquí.
 
-## Flujo fijo
-`sast → triage → hypothesize → validate` (el modelo decide solo *dentro* de cada etapa).
+## Flujo
+`sast → triage → hypothesize → validate` más etapas opcionales `recon`, `fuzz` e **`investigate`**. En las etapas fijas el modelo decide solo *dentro* de cada una; en `investigate` hay un **ciclo autónomo y acotado de tool calling** (ver abajo).
 Cada etapa es idempotente y reanudable; el estado vive en SQLite (`var/state.db`).
 
 ```
@@ -17,7 +17,7 @@ python -m dm_agent health                       # qué modelos existen hoy
 python -m dm_agent run --inv acme-1 --target /ruta/repo --sensitivity public --sast semgrep --commit <sha>
 python -m dm_agent status --inv acme-1          # hallazgos + tokens por etapa
 python -m dm_agent.bench --data labeled.jsonl   # elegir modelos con TUS datos
-python -m unittest discover -s tests            # 46 pruebas, sin red
+python -m unittest discover -s tests            # 64 pruebas, sin red
 ```
 
 ## Defensas y dónde están
@@ -49,3 +49,29 @@ python -m unittest discover -s tests            # 46 pruebas, sin red
 y corre `sast → triage → hypothesize → fuzz → validate` con **Semgrep y AFL++ reales** y un **modelo simulado**
 (`e2e/mock_llm.py`, una regla trivial, NO es una IA) que ejercita la ruta HTTP real del enrutador. Comprueba además que repetir
 todo no hace llamadas al modelo ni vuelve a ejecutar herramientas. Requiere `semgrep`, `afl-clang-fast`, `afl-fuzz` y `unshare`.
+
+
+## Herramientas configuradas (`config/tools.json`)
+| Herramienta | Nivel | Estado |
+|---|---|---|
+| `semgrep`, `codeql_results` | L0 | semgrep probado real; codeql solo lee un SARIF ya generado |
+| `slither_scan`, `spotbugs_scan` (+Find Security Bugs) | L0 | **probadas con binarios reales** (fixtures en `tests/fixtures/`) |
+| `joern_scan` | L0 | **SIN PROBAR** (no hay Joern aquí): el formato de `joern-scan` es una suposición |
+| `afl_fuzz`, `jazzer_fuzz` | L1 sandbox | AFL++ probado real; Jazzer sin probar |
+| `echidna_fuzz`, `medusa_fuzz` | L1 sandbox | **probadas con binarios reales** (Echidna 2.2.6, Medusa 1.3.1) |
+| `httpx_probe`, `nuclei_scan`, `subfinder_passive`, `katana_crawl`, `naabu_ports` | L2 | solo con herramientas falsas |
+No hay herramienta para Forge/Cast/Anvil, ZAP, Burp, Caido ni mitmproxy todavía.
+
+## Ciclo autónomo (`--stages investigate`)
+Sobre cada hallazgo `dudoso` el modelo elige herramientas (solo las de **nivel 0** por omisión; amplía con `--investigate-tools`),
+ve resultados compactos y cierra con `conclude`. Límites en código: 8 pasos, 3 bloqueos de política (señal de inyección → aborta),
+máx. 2 llamadas por turno, llamadas repetidas no se re-ejecutan, resultados antiguos se compactan, traza en la tabla `trace`.
+Herramientas pseudo: `read_code` (solo dentro del objetivo), `get_raw`, `conclude`. Los resultados vuelven como
+`<untrusted_data>` en mensajes de usuario (protocolo independiente del proveedor; sin `tool_call_id`).
+**Limitaciones:** solo opera sobre hallazgos ya existentes (no abre investigaciones nuevas por su cuenta); los fuzzers Web3
+dejan `probable` con el contraejemplo, nunca `validado` (falta PoC con Foundry); un fuzzer aleatorio puede no encontrar nada en una
+pasada (Echidna falló en una ejecución y acertó en otra con el mismo lab) y repetir con los mismos argumentos devuelve la caché:
+cambia `limit`/`seconds` para volver a intentarlo. El modelo de las pruebas es un simulador, no una IA: la calidad real del tool calling hay
+que medirla con `dm_agent.bench` y un modelo de verdad.
+
+E2E #2 (Solidity + Java, herramientas reales): `python3 e2e/run_e2e_web3_java.py WORK --fsb /ruta/findsecbugs-plugin.jar`.
