@@ -10,6 +10,9 @@ DM Security Research is an independent cybersecurity research initiative led by 
 - Cryptographic protocol and signing-workflow analysis
 - Reverse engineering and controlled local laboratories
 
+## Open-source tools
+- [dm-triage](https://github.com/DM-Security-Research/dm-triage) — multi-analyzer SAST orchestration with LLM-assisted triage (MIT, v0.1.0)
+
 ## Public documents
 - [Technical Report 001 — E-voting cryptographic context validation](./reports/TR-001-swiss-post-evoting.md)
 - [Selected technical research portfolio](./PORTFOLIO.md)
